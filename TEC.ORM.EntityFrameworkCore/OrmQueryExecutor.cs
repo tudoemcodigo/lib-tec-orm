@@ -2,12 +2,14 @@ using System.Data.Common;
 using System.Globalization;
 using Dapper;
 using TEC.Core.Common.Results;
+using TEC.Core.Security;
 using TEC.ORM.Abstractions;
 using TEC.ORM.Common;
 using TEC.ORM.EntityFrameworkCore.Configuration;
 using TEC.ORM.EntityFrameworkCore.Diagnostics;
 using TEC.ORM.EntityFrameworkCore.Dialects;
 using TEC.ORM.EntityFrameworkCore.Security;
+using TEC.ORM.EntityFrameworkCore.Security.RowLevelSecurity;
 using TEC.ORM.Queries;
 
 namespace TEC.ORM.EntityFrameworkCore;
@@ -37,11 +39,13 @@ namespace TEC.ORM.EntityFrameworkCore;
 /// <param name="runner">Observabilidade, tradução de erros e novas tentativas.</param>
 /// <param name="options">Opções (limites, tempo limite, verificação de somente leitura e dialeto).</param>
 /// <param name="sqlValidator">Verificação de somente leitura; <c>null</c> usa a do dialeto.</param>
+/// <param name="currentUser">Identidade com o tenant para o RLS (<see cref="OrmOptions.EnableRowLevelSecurity"/>); sem ela, com RLS ligado, a consulta é recusada.</param>
 public class OrmQueryExecutor(
     IOrmConnectionSecurity security,
     IOrmOperationRunner runner,
     OrmOptions options,
-    IReadOnlySqlValidator? sqlValidator = null)
+    IReadOnlySqlValidator? sqlValidator = null,
+    ICurrentUser? currentUser = null)
     : IOrmQueryExecutor
 {
     private readonly IReadOnlySqlValidator? _sqlValidator = sqlValidator ?? options.Dialect?.ReadOnlyValidator;
@@ -148,6 +152,15 @@ public class OrmQueryExecutor(
                     : await dialect.BeginReadOnlyTransactionAsync(connection, token).ConfigureAwait(false);
                 try
                 {
+                    // RLS: o tenant entra na transação somente leitura antes da consulta; sem ele, nenhuma consulta roda
+                    if (options.EnableRowLevelSecurity)
+                    {
+                        if (readOnly is not DbTransaction roTransaction || options.Dialect?.TenantSessionSql is not { } tenantSql)
+                            throw new InvalidOperationException("RLS: consulta sem transação somente leitura com tenant; recusada (falha fechada).");
+                        await TenantSession.ApplyAsync(connection, roTransaction, tenantSql, options.TenantSessionSetting,
+                            TenantSession.Require(currentUser?.TenantId), token).ConfigureAwait(false);
+                    }
+
                     var parameters = new DynamicParameters();
                     foreach (var (name, value) in query.Parameters)
                         parameters.Add(name, value);

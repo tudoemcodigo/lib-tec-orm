@@ -31,6 +31,10 @@ public sealed class PostgreSqlDialect : ISqlDialect
     public string HealthCheckProbeQuery => "SELECT 1";
 
     /// <inheritdoc />
+    /// <remarks><c>set_config(..., true)</c> é local à transação: termina no COMMIT/ROLLBACK, seguro com PgBouncer em modo transação.</remarks>
+    public string? TenantSessionSql => "SELECT set_config(@setting, @tenant, true)";
+
+    /// <inheritdoc />
     public IReadOnlySqlValidator ReadOnlyValidator { get; } = new PostgreSqlReadOnlySqlValidator();
 
     /// <inheritdoc />

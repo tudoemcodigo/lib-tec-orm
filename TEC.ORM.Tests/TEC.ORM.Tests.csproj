@@ -37,6 +37,7 @@
       Só nos testes: a verificação em produção não depende dele.
     -->
     <PackageReference Include="Microsoft.SqlServer.TransactSql.ScriptDom" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
 
   <!--

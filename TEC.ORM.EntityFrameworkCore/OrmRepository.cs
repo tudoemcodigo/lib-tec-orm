@@ -60,7 +60,7 @@ public class OrmRepository<TEntity, TKey>(DbContext context, IOrmOperationRunner
     public virtual Task<Result<TEntity>> CreateAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         var operation = Write("create");
-        return runner.ExecuteAsync(operation, async Task<Result<TEntity>> (token) =>
+        return RunAsync(operation, async Task<Result<TEntity>> (token) =>
         {
             if (entity is null)
                 return OrmErrors.InvalidInput(nameof(entity), "A entidade é obrigatória.");
@@ -87,7 +87,7 @@ public class OrmRepository<TEntity, TKey>(DbContext context, IOrmOperationRunner
     public virtual Task<Result<TEntity>> GetByIdAsync(TKey id, CancellationToken cancellationToken = default)
     {
         var operation = Read("get", id);
-        return runner.ExecuteAsync(operation, async Task<Result<TEntity>> (token) =>
+        return RunAsync(operation, async Task<Result<TEntity>> (token) =>
         {
             if (id is null)
                 return OrmErrors.InvalidInput(nameof(id), "O identificador é obrigatório.");
@@ -117,7 +117,7 @@ public class OrmRepository<TEntity, TKey>(DbContext context, IOrmOperationRunner
     public virtual Task<Result<TEntity>> UpdateAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         var operation = Write("update", entity is null ? null : entity.Id);
-        return runner.ExecuteAsync(operation, async Task<Result<TEntity>> (token) =>
+        return RunAsync(operation, async Task<Result<TEntity>> (token) =>
         {
             if (entity is null)
                 return OrmErrors.InvalidInput(nameof(entity), "A entidade é obrigatória.");
@@ -162,7 +162,7 @@ public class OrmRepository<TEntity, TKey>(DbContext context, IOrmOperationRunner
     public virtual Task<Result> DeleteAsync(TKey id, CancellationToken cancellationToken = default)
     {
         var operation = Write("delete", id);
-        return runner.ExecuteAsync(operation, async Task<Result> (token) =>
+        return RunAsync(operation, async Task<Result> (token) =>
         {
             if (id is null)
                 return OrmErrors.InvalidInput(nameof(id), "O identificador é obrigatório.");
@@ -206,7 +206,7 @@ public class OrmRepository<TEntity, TKey>(DbContext context, IOrmOperationRunner
     public virtual Task<Result> HardDeleteAsync(TKey id, CancellationToken cancellationToken = default)
     {
         var operation = HardDelete("hard-delete", id);
-        return runner.ExecuteAsync(operation, async Task<Result> (token) =>
+        return RunAsync(operation, async Task<Result> (token) =>
         {
             if (id is null)
                 return OrmErrors.InvalidInput(nameof(id), "O identificador é obrigatório.");
@@ -252,7 +252,7 @@ public class OrmRepository<TEntity, TKey>(DbContext context, IOrmOperationRunner
     public virtual Task<Result<long>> HardDeleteAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
         var operation = HardDelete("hard-delete-many");
-        return runner.ExecuteAsync(operation, async Task<Result<long>> (token) =>
+        return RunAsync(operation, async Task<Result<long>> (token) =>
         {
             // Sem critério seria "excluir tudo": recusado
             if (specification?.Criteria is null)
@@ -320,6 +320,20 @@ public class OrmRepository<TEntity, TKey>(DbContext context, IOrmOperationRunner
     }
 
     /// <summary>
+    /// Passa a operação pelo <see cref="IOrmOperationRunner"/>. Com RLS ligado, ela roda dentro de uma transação com o tenant
+    /// (leituras inclusive), por isso não há leitura de tenant fora de transação.
+    /// </summary>
+    private Task<Result<TValue>> RunAsync<TValue>(OrmOperation operation, Func<CancellationToken, Task<Result<TValue>>> action,
+        CancellationToken cancellationToken) =>
+        runner.ExecuteAsync(operation, token => TenantScopeAsync(action, token), cancellationToken);
+
+    private Task<Result> RunAsync(OrmOperation operation, Func<CancellationToken, Task<Result>> action, CancellationToken cancellationToken) =>
+        runner.ExecuteAsync(operation, token => TenantScopeAsync(action, token), cancellationToken);
+
+    private Task<T> TenantScopeAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken) =>
+        options.EnableRowLevelSecurity ? InTransactionAsync(action, cancellationToken) : action(cancellationToken);
+
+    /// <summary>
     /// Autor da exclusão física para o log de auditoria (8007). Entidade <see cref="IAuditable"/> sem identidade autenticada:
     /// recusada, como as demais gravações dela (falha fechada); devolve o erro.
     /// </summary>
@@ -333,19 +347,19 @@ public class OrmRepository<TEntity, TKey>(DbContext context, IOrmOperationRunner
     /// <inheritdoc />
     public virtual Task<Result<IReadOnlyList<TEntity>>> FindAsync(ISpecification<TEntity> specification,
         CancellationToken cancellationToken = default) =>
-        runner.ExecuteAsync(Read("find"), token => FindCoreAsync(specification, static query => query, token), cancellationToken);
+        RunAsync(Read("find"), token => FindCoreAsync(specification, static query => query, token), cancellationToken);
 
     /// <inheritdoc />
     public virtual Task<Result<PagedResult<TEntity>>> ListAsync(PageRequest page, ISpecification<TEntity>? specification = null,
         CancellationToken cancellationToken = default) =>
-        runner.ExecuteAsync(Read("list"), token => ListCoreAsync(page, specification, static query => query, token), cancellationToken);
+        RunAsync(Read("list"), token => ListCoreAsync(page, specification, static query => query, token), cancellationToken);
 
     // ---------- Projeção para DTO (mapeamento gerado: SELECT só das colunas do DTO) ----------
 
     /// <inheritdoc />
     public virtual Task<Result<TDto>> GetByIdAsync<TDto>(TKey id, CancellationToken cancellationToken = default)
         where TDto : class, IDtoMap<TEntity, TDto> =>
-        runner.ExecuteAsync(Read("get-dto", id), async Task<Result<TDto>> (token) =>
+        RunAsync(Read("get-dto", id), async Task<Result<TDto>> (token) =>
         {
             if (id is null)
                 return OrmErrors.InvalidInput(nameof(id), "O identificador é obrigatório.");
@@ -357,13 +371,13 @@ public class OrmRepository<TEntity, TKey>(DbContext context, IOrmOperationRunner
     /// <inheritdoc />
     public virtual Task<Result<IReadOnlyList<TDto>>> FindAsync<TDto>(ISpecification<TEntity> specification,
         CancellationToken cancellationToken = default) where TDto : class, IDtoMap<TEntity, TDto> =>
-        runner.ExecuteAsync(Read("find-dto"), token => FindCoreAsync(specification, static query => query.Select(TDto.Projection), token),
+        RunAsync(Read("find-dto"), token => FindCoreAsync(specification, static query => query.Select(TDto.Projection), token),
             cancellationToken);
 
     /// <inheritdoc />
     public virtual Task<Result<PagedResult<TDto>>> ListAsync<TDto>(PageRequest page, ISpecification<TEntity>? specification = null,
         CancellationToken cancellationToken = default) where TDto : class, IDtoMap<TEntity, TDto> =>
-        runner.ExecuteAsync(Read("list-dto"), token => ListCoreAsync(page, specification, static query => query.Select(TDto.Projection), token),
+        RunAsync(Read("list-dto"), token => ListCoreAsync(page, specification, static query => query.Select(TDto.Projection), token),
             cancellationToken);
 
     /// <summary>Busca: filtro e ordenação da especificação, limite de resultados e projeção (entidade ou DTO).</summary>
@@ -424,7 +438,7 @@ public class OrmRepository<TEntity, TKey>(DbContext context, IOrmOperationRunner
 
     /// <inheritdoc />
     public virtual Task<Result<bool>> ExistsAsync(TKey id, CancellationToken cancellationToken = default) =>
-        runner.ExecuteAsync(Read("exists", id), async Task<Result<bool>> (token) =>
+        RunAsync(Read("exists", id), async Task<Result<bool>> (token) =>
         {
             if (id is null)
                 return OrmErrors.InvalidInput(nameof(id), "O identificador é obrigatório.");
@@ -433,7 +447,7 @@ public class OrmRepository<TEntity, TKey>(DbContext context, IOrmOperationRunner
 
     /// <inheritdoc />
     public virtual Task<Result<bool>> ExistsAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default) =>
-        runner.ExecuteAsync(Read("exists"), async Task<Result<bool>> (token) =>
+        RunAsync(Read("exists"), async Task<Result<bool>> (token) =>
         {
             if (specification is null)
                 return OrmErrors.InvalidInput(nameof(specification), "A especificação é obrigatória.");
@@ -442,7 +456,7 @@ public class OrmRepository<TEntity, TKey>(DbContext context, IOrmOperationRunner
 
     /// <inheritdoc />
     public virtual Task<Result<long>> CountAsync(ISpecification<TEntity>? specification = null, CancellationToken cancellationToken = default) =>
-        runner.ExecuteAsync(Read("count"), async Task<Result<long>> (token) =>
+        RunAsync(Read("count"), async Task<Result<long>> (token) =>
             Result<long>.Success(await ApplyCriteria(specification).LongCountAsync(token).ConfigureAwait(false)),
             cancellationToken);
 

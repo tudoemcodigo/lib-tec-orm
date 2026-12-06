@@ -12,6 +12,10 @@ Os pacotes da família `TEC.ORM` são lançados de forma sincronizada na mesma v
 
 ---
 
+## [1.0.1] - 2026-12-05
+
+- **Adicionado**: Row-Level Security: `EnableRowLevelSecurity`, `TenantSession`, interceptors de transação e de comando (sem transação o comando é recusado) e `set_config` no executor Dapper.
+
 ## [1.0.0] - 2026-12-05
 
 - **Versão**: primeira versão estável (1.0.0).
