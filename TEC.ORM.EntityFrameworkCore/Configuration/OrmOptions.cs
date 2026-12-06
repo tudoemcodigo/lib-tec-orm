@@ -123,6 +123,20 @@ public sealed class OrmOptions
     public int TransientRetryCount { get; set; } = 2;
 
     /// <summary>
+    /// Ativa o isolamento por tenant no banco (Row-Level Security). Padrão: desligado. Ligado: toda transação grava o tenant
+    /// da identidade (<c>ICurrentUser.TenantId</c>) com <c>set_config(..., true)</c> antes do primeiro comando; sem tenant, a
+    /// operação é recusada; comando do EF Core fora de transação também é recusado; leituras do repositório abrem a própria
+    /// transação. As políticas de RLS no banco continuam sendo responsabilidade da migração.
+    /// </summary>
+    public bool EnableRowLevelSecurity { get; set; }
+
+    /// <summary>
+    /// Nome da variável de sessão que as políticas de RLS leem (padrão <c>app.tenant_id</c>). Formato <c>prefixo.nome</c>, com
+    /// letras minúsculas, dígitos e <c>_</c>.
+    /// </summary>
+    public string TenantSessionSetting { get; set; } = "app.tenant_id";
+
+    /// <summary>
     /// Espera antes da primeira nova tentativa (10 ms a 10 s; padrão 200 ms). Dobra a cada tentativa, com variação aleatória
     /// de até 50% para que muitas instâncias não tentem ao mesmo tempo depois de um failover.
     /// </summary>

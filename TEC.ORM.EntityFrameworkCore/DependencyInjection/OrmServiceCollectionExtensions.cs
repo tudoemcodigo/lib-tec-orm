@@ -1,3 +1,4 @@
+using TEC.ORM.EntityFrameworkCore.Security.RowLevelSecurity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -75,6 +76,14 @@ public static class OrmServiceCollectionExtensions
         configure(options);
         options.Dialect = dialect;
         options.Validate();
+        if (options.EnableRowLevelSecurity)
+        {
+            // Falha na subida, não na primeira operação: dialeto sem RLS ou nome de variável fora do formato
+            if (dialect.TenantSessionSql is null)
+                throw new InvalidOperationException($"RLS: o dialeto {dialect.ProviderName} não suporta Row-Level Security.");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(options.TenantSessionSetting, @"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"))
+                throw new InvalidOperationException("RLS: TenantSessionSetting deve ser no formato prefixo.nome (minúsculas, dígitos e _).");
+        }
 
         // O primeiro contexto registrado é o principal: dono dos serviços globais (OrmOptions, IOrmConnectionSecurity, DbContext,
         // IOrmRepository, IOrmQueryExecutor, IUnitOfWork). Os demais têm opções e conexão próprias (por tipo do contexto).
@@ -243,6 +252,14 @@ public static class OrmServiceCollectionExtensions
             builder.AddInterceptors(connection, softDelete, audit);
         else
             builder.AddInterceptors(connection, softDelete, audit, history);
+
+        // RLS: tenant gravado em cada transação; comando fora de transação é recusado (falha alta, nunca zero linhas em silêncio)
+        if (options.EnableRowLevelSecurity)
+        {
+            builder.AddInterceptors(
+                new TenantTransactionInterceptor(() => currentUser()?.TenantId, options.Dialect!.TenantSessionSql!, options.TenantSessionSetting),
+                new TenantCommandGuardInterceptor());
+        }
 
         // Identidade da operação (auditoria): o ICurrentUser (TEC.Core), lido a cada uso
         builder.UseTecOrmIdentity(currentUser);

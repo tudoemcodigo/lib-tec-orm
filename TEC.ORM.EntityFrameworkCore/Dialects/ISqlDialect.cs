@@ -28,6 +28,12 @@ public interface ISqlDialect
     /// </summary>
     char ParameterPrefix => '@';
 
+    /// <summary>
+    /// SQL que grava o tenant na transação atual para o RLS, com os parâmetros <c>@setting</c> e <c>@tenant</c>. Nulo: o
+    /// dialeto não suporta RLS, e <c>EnableRowLevelSecurity</c> é recusado na subida.
+    /// </summary>
+    string? TenantSessionSql => null;
+
     /// <summary>Instrução SQL leve de verificação de conectividade no health check.</summary>
     string HealthCheckProbeQuery { get; }
 
